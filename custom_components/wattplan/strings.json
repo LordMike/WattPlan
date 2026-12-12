@@ -1582,7 +1582,7 @@
             "min_option_gap_minutes": "Minimum option gap (minutes)"
           },
           "data_description": {
-            "duration_minutes": "How long one run lasts.",
+            "duration_minutes": "How long one run lasts. Rounded up to whole 15 minutes.",
             "run_within_hours": "The planner schedules starts between now and this many hours ahead.",
             "energy_kwh": "Total energy needed for one run.",
             "options": "How many start-time options to return. Each option uses a full duration block and options cannot overlap.",
@@ -1601,7 +1601,7 @@
             "min_option_gap_minutes": "Minimum option gap (minutes)"
           },
           "data_description": {
-            "duration_minutes": "How long one run lasts.",
+            "duration_minutes": "How long one run lasts. Rounded up to whole 15 minutes.",
             "run_within_hours": "The planner schedules starts between now and this many hours ahead.",
             "energy_kwh": "Total energy needed for one run.",
             "options": "How many start-time options to return. Each option uses a full duration block and options cannot overlap.",

@@ -25,6 +25,7 @@ from .common import _normalize_name, _subentry_display_title
 from .forms import (
     _battery_form_defaults,
     _normalize_battery_input,
+    _normalize_optional_input,
     _subentry_name_error,
     _validate_battery_data,
     _validate_comfort_data,
@@ -100,7 +101,7 @@ _COMFORT_SPEC = _SubentrySpec(
 _OPTIONAL_SPEC = _SubentrySpec(
     SUBENTRY_TYPE_OPTIONAL,
     _optional_schema,
-    _identity,
+    _normalize_optional_input,
     _identity,
     lambda data, entry, exclude_id: _validate_optional_data(data),
     _no_placeholders,
@@ -159,7 +160,9 @@ class _SubentryFlowHandler(ConfigSubentryFlow):
             if not errors:
                 self._pending_input = normalized
                 return await self.async_step_complete()
-        return self._show_form("user", user_input or {}, errors)
+            # Show what would be saved, e.g. a rounded-up duration.
+            return self._show_form("user", normalized, errors)
+        return self._show_form("user", {}, errors)
 
     async def async_step_complete(
         self, user_input: dict[str, Any] | None = None
@@ -191,7 +194,7 @@ class _SubentryFlowHandler(ConfigSubentryFlow):
             if not errors:
                 self._pending_input = normalized
                 return await self.async_step_reconfigure_complete()
-            defaults = user_input
+            defaults = normalized
 
         return self._show_form("reconfigure", defaults, errors)
 

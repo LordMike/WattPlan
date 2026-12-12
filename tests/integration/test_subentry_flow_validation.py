@@ -207,6 +207,39 @@ async def test_optional_load_form_errors(
     assert result["errors"] == {CONF_OPTIONS_COUNT: "optional_options_exceed_window"}
 
 
+async def test_optional_duration_rounds_up_to_15_minutes(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock
+) -> None:
+    """Duration rounds up before validation, and an error form shows the rounded value."""
+    entry = await _create_basic_entry(hass)
+    # 50 min fits two options in 2h with a 10 min gap; the rounded 60 min does not.
+    result = await submit(
+        hass,
+        entry.entry_id,
+        SUBENTRY_TYPE_OPTIONAL,
+        optional_input(
+            "Dishwasher",
+            **{
+                CONF_DURATION_MINUTES: 50,
+                CONF_RUN_WITHIN_HOURS: 2,
+                CONF_OPTIONS_COUNT: 2,
+                CONF_MIN_OPTION_GAP_MINUTES: 10,
+            },
+        ),
+    )
+    assert result["errors"] == {CONF_OPTIONS_COUNT: "optional_options_exceed_window"}
+    assert _suggested(result["data_schema"], CONF_DURATION_MINUTES) == 60
+
+    result = await submit(
+        hass,
+        entry.entry_id,
+        SUBENTRY_TYPE_OPTIONAL,
+        optional_input("Dishwasher", **{CONF_DURATION_MINUTES: 50}),
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_DURATION_MINUTES] == 60
+
+
 async def test_reconfigure_saves_changes_and_keeps_own_name(
     hass: HomeAssistant, mock_setup_entry: AsyncMock
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -184,6 +185,17 @@ def _validate_core_lookahead_for_comforts(
                 CONF_PLANNER_PRESET: "optimizer_lookahead_too_short_for_comfort"
             }
     return {}
+
+
+OPTIONAL_DURATION_STEP_MINUTES = 15
+
+
+def _normalize_optional_input(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Round the optional load duration up to whole 15-minute steps."""
+    data = dict(user_input)
+    step = OPTIONAL_DURATION_STEP_MINUTES
+    data[CONF_DURATION_MINUTES] = math.ceil(float(data[CONF_DURATION_MINUTES]) / step) * step
+    return data
 
 
 def _validate_optional_data(data: dict[str, Any]) -> dict[str, str]:
