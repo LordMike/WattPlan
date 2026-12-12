@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.const import CONF_NAME
@@ -30,11 +30,11 @@ from .flow_helpers import (
     SECTION_BATTERY_ADVANCED,
     battery_input,
     comfort_input,
+    create_basic_entry,
     finish_subentry_if_needed,
     optional_input,
     submit,
 )
-from .test_config_flow import _create_basic_entry
 
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
@@ -45,10 +45,10 @@ def _suggested(schema, field: str) -> Any:
 
 
 async def test_battery_form_error_keeps_entered_efficiencies(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """COR-30: a rejected battery form must not reset the efficiencies."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass,
         entry.entry_id,
@@ -77,10 +77,10 @@ async def test_battery_form_error_keeps_entered_efficiencies(
 
 
 async def test_names_that_collapse_to_the_same_unique_id_are_rejected(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """COR-31: the name check follows the normalisation used for unique_id."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass, entry.entry_id, SUBENTRY_TYPE_OPTIONAL, optional_input("Boiler 1")
     )
@@ -110,10 +110,10 @@ async def test_names_that_collapse_to_the_same_unique_id_are_rejected(
 
 
 async def test_comfort_loads_must_share_one_rolling_window(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """COR-26: a different rolling window would make every plan fail."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass, entry.entry_id, SUBENTRY_TYPE_COMFORT, comfort_input("Heat", 24)
     )
@@ -150,9 +150,9 @@ async def test_comfort_loads_must_share_one_rolling_window(
 
 
 async def test_battery_without_availability_source_is_saved_without_the_key(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass, entry.entry_id, SUBENTRY_TYPE_BATTERY, battery_input("Garage battery")
     )
@@ -165,10 +165,10 @@ async def test_battery_without_availability_source_is_saved_without_the_key(
 
 
 async def test_optional_load_form_errors(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Each optional-load validation error is reported on its own field."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass,
         entry.entry_id,
@@ -208,10 +208,10 @@ async def test_optional_load_form_errors(
 
 
 async def test_optional_duration_rounds_up_to_15_minutes(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Duration is saved rounded up, and an error form shows the rounded value."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await submit(
         hass,
         entry.entry_id,
@@ -232,10 +232,10 @@ async def test_optional_duration_rounds_up_to_15_minutes(
 
 
 async def test_option_gap_is_measured_start_to_start(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Options need max(gap, duration) between starts, as the planner places them."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     two_hour_window = {
         CONF_DURATION_MINUTES: 60,
         CONF_RUN_WITHIN_HOURS: 2,
@@ -259,19 +259,24 @@ async def test_option_gap_is_measured_start_to_start(
 
 
 async def test_reconfigure_saves_changes_and_keeps_own_name(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant, setup_spy: MagicMock
 ) -> None:
-    """Reconfiguring a load may keep its name and updates the stored data."""
-    entry = await _create_basic_entry(hass)
-    # A loaded entry has an update listener (entry_setup.py); mirror that here.
-    reload_listener = AsyncMock()
-    entry.add_update_listener(reload_listener)
+    """Reconfiguring a load keeps its name, stores the data and reloads once.
+
+    The entry's update listener already reloads, so the flow must not also ask
+    HA to reload (HA raises ValueError for that in production).
+    """
+    entry = await create_basic_entry(hass)
+    setups_before_add = setup_spy.call_count
     result = await submit(
         hass, entry.entry_id, SUBENTRY_TYPE_OPTIONAL, optional_input("Boiler 1")
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert setup_spy.call_count == setups_before_add + 1
     original = next(iter(hass.config_entries.async_get_entry(entry.entry_id).subentries.values()))
 
+    setups_before = setup_spy.call_count
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_OPTIONAL),
         context={"source": "reconfigure", "subentry_id": original.subentry_id},
@@ -283,7 +288,7 @@ async def test_reconfigure_saves_changes_and_keeps_own_name(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
-    reload_listener.assert_called()
+    assert setup_spy.call_count == setups_before + 1
 
     updated = hass.config_entries.async_get_entry(entry.entry_id)
     assert updated is not None

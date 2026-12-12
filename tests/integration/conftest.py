@@ -1,10 +1,11 @@
 """Common fixtures for the WattPlan tests."""
 
 from collections.abc import Generator
-from unittest.mock import AsyncMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from custom_components import wattplan
 from custom_components.wattplan.optimizer.planners.presets import run_preset
 
 
@@ -23,14 +24,12 @@ def inline_planner_transport(hass):
 
 
 @pytest.fixture
-def mock_setup_entry() -> Generator[AsyncMock]:
-    """Override async_setup_entry."""
-    with patch(
-        "custom_components.wattplan.async_setup_entry", return_value=True
-    ) as mock_setup_entry, patch(
-        "custom_components.wattplan.async_unload_entry", return_value=True
-    ):
-        yield mock_setup_entry
+def setup_spy() -> Generator[MagicMock]:
+    """Spy on the real async_setup_entry so tests can count reloads."""
+    with patch.object(
+        wattplan, "async_setup_entry", wraps=wattplan.async_setup_entry
+    ) as spy:
+        yield spy
 
 
 @pytest.fixture

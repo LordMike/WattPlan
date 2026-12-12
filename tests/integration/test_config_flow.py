@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import MagicMock
 
 import pytest
 import voluptuous_serialize
@@ -64,6 +64,9 @@ from .flow_helpers import (
     CONF_ACCEPT_SOURCE_SUMMARY,
     battery_input,
     comfort_input,
+    create_basic_entry,
+    finish_setup_if_needed,
+    series_template,
     optional_input,
     submit,
     walk_template_sources,
@@ -72,16 +75,6 @@ from .flow_helpers import (
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations", "frozen_clock")
 
 CONF_ACCEPT_MANUAL_SCHEDULING = "accept_manual_scheduling"
-
-
-def _series_template(hours: int) -> str:
-    """Create a static template that renders canonical source objects."""
-    start = datetime.now(tz=UTC).replace(minute=0, second=0, microsecond=0)
-    payload = [
-        {"start": (start + timedelta(hours=idx)).isoformat(), "value": float(idx)}
-        for idx in range(hours)
-    ]
-    return f"{{{{ {payload!r} }}}}"
 
 
 def _default_source_mode(result: dict[str, Any]) -> str:
@@ -164,53 +157,6 @@ def _register_sensor_on_device(
     hass.states.async_set(entry.entity_id, "1.0", attributes)
 
 
-async def _finish_setup_if_needed(
-    hass: HomeAssistant, result: dict[str, Any]
-) -> dict[str, Any]:
-    """Advance through any final setup forms before entry creation."""
-    while result["type"] is FlowResultType.FORM:
-        if result["step_id"] == "source_export_price":
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"],
-                {CONF_SOURCE_MODE: SOURCE_MODE_NOT_USED},
-            )
-            continue
-        if result["step_id"] == "setup_complete":
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {}
-            )
-            continue
-        break
-    return result
-
-
-async def _create_basic_entry(hass: HomeAssistant) -> config_entries.ConfigEntry:
-    """Create a basic WattPlan config entry for subentry tests."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Home",
-            CONF_SLOT_MINUTES: "60",
-            CONF_HOURS_TO_PLAN: "24",
-        },
-    )
-    result = await walk_template_sources(hass, result["flow_id"], _series_template(24))
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_SOURCE_MODE: SOURCE_MODE_NOT_USED},
-    )
-    result = await _finish_setup_if_needed(hass, result)
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    assert entry is not None
-    return entry
-
-
 async def _open_historical_settings(
     hass: HomeAssistant, entry: config_entries.ConfigEntry
 ) -> dict[str, Any]:
@@ -235,7 +181,7 @@ async def _open_planner_timers_options(
     )
 
 
-async def test_form(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> None:
+async def test_form(hass: HomeAssistant) -> None:
     """Test we can create a config entry."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -267,7 +213,7 @@ async def test_form(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> None:
     assert result["step_id"] == "source_price"
     assert _default_source_mode(result) == "entity_adapter"
 
-    template = _series_template(12)
+    template = series_template(12)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {CONF_SOURCE_MODE: SOURCE_MODE_TEMPLATE},
@@ -313,22 +259,22 @@ async def test_form(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> None:
         result["flow_id"],
         {CONF_SOURCE_MODE: SOURCE_MODE_NOT_USED},
     )
-    result = await _finish_setup_if_needed(hass, result)
+    result = await finish_setup_if_needed(hass, result)
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Home"
-    assert len(mock_setup_entry.mock_calls) == 1
     entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.state is config_entries.ConfigEntryState.LOADED
     assert entry.options[CONF_PLANNER_PRESET] == "local-search-3"
     assert CONF_OPTIMIZER_LOOKAHEAD_SLOTS not in entry.options
 
 
 async def test_multiple_setups_allowed(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Test that multiple config entries can be created."""
-    await _create_basic_entry(hass)
+    await create_basic_entry(hass)
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -338,7 +284,7 @@ async def test_multiple_setups_allowed(
 
 
 async def test_export_price_step_is_shown_only_when_pv_is_configured(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Export price should only be offered when PV is configured."""
     result = await hass.config_entries.flow.async_init(
@@ -353,7 +299,7 @@ async def test_export_price_step_is_shown_only_when_pv_is_configured(
             CONF_HOURS_TO_PLAN: "12",
         },
     )
-    template = _series_template(12)
+    template = series_template(12)
     result = await walk_template_sources(hass, result["flow_id"], template)
 
     result = await hass.config_entries.flow.async_configure(
@@ -372,7 +318,7 @@ async def test_export_price_step_is_shown_only_when_pv_is_configured(
 
 
 async def test_source_review_reports_template_that_renders_text(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """A template that is not a list of values is rejected on its own step."""
     result = await hass.config_entries.flow.async_init(
@@ -396,7 +342,7 @@ async def test_source_review_reports_template_that_renders_text(
 
 
 async def test_source_review_reports_missing_built_in_entity(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """The built-in usage source must point at an existing entity."""
     result = await hass.config_entries.flow.async_init(
@@ -407,7 +353,7 @@ async def test_source_review_reports_missing_built_in_entity(
         result["flow_id"],
         {CONF_NAME: "Home", CONF_SLOT_MINUTES: "60", CONF_HOURS_TO_PLAN: "12"},
     )
-    template = _series_template(12)
+    template = series_template(12)
     for user_input in (
         {CONF_SOURCE_MODE: SOURCE_MODE_TEMPLATE},
         {CONF_TEMPLATE: template},
@@ -431,7 +377,7 @@ async def test_source_review_reports_missing_built_in_entity(
 
 
 async def test_options_flow_add_core_and_one_of_each_asset(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Test creating core config and adding one battery, comfort, and optional subentry."""
     result = await hass.config_entries.flow.async_init(
@@ -446,13 +392,13 @@ async def test_options_flow_add_core_and_one_of_each_asset(
             CONF_HOURS_TO_PLAN: "24",
         },
     )
-    template = _series_template(24)
+    template = series_template(24)
     result = await walk_template_sources(hass, result["flow_id"], template)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {CONF_SOURCE_MODE: SOURCE_MODE_NOT_USED},
     )
-    result = await _finish_setup_if_needed(hass, result)
+    result = await finish_setup_if_needed(hass, result)
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
@@ -568,10 +514,10 @@ async def test_options_flow_add_core_and_one_of_each_asset(
 
 
 async def test_historical_costs_disabled_intro_closes_flow(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Historical cost intro should save disabled and close without details."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
@@ -595,10 +541,10 @@ async def test_historical_costs_disabled_intro_closes_flow(
 
 
 async def test_historical_costs_prefills_discovered_source_meters(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """First-time historical enablement should suggest unambiguous meters."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     source_entry = MockConfigEntry(domain="test", entry_id="source-entry")
     source_entry.add_to_hass(hass)
     _set_energy_sensor(hass, "sensor.house_usage_total")
@@ -656,10 +602,10 @@ async def test_historical_costs_prefills_discovered_source_meters(
 
 
 async def test_historical_costs_prefills_energy_provider_owned_meter(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Energy-provider sources should suggest one owned cumulative meter."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     solar_entry = MockConfigEntry(domain="forecast_solar", entry_id="solar-entry")
     solar_entry.add_to_hass(hass)
     _register_sensor_on_device(
@@ -703,10 +649,10 @@ async def test_historical_costs_prefills_energy_provider_owned_meter(
 
 
 async def test_historical_costs_does_not_prefill_existing_blank_option(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Already-enabled historical settings should keep intentionally blank fields."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     _set_energy_sensor(hass, "sensor.house_usage_total")
     _set_energy_sensor(hass, "sensor.pv_energy_total")
     hass.config_entries.async_update_entry(
@@ -742,10 +688,10 @@ async def test_historical_costs_does_not_prefill_existing_blank_option(
 
 
 async def test_historical_costs_optional_sensors_can_be_cleared(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Emptying an optional historical sensor must remove the stored value."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     for entity_id in (
         "sensor.grid_import_total",
         "sensor.usage_total",
@@ -785,10 +731,10 @@ async def test_historical_costs_optional_sensors_can_be_cleared(
 
 
 async def test_historical_costs_rejects_non_energy_sensor(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """A sensor that is not a cumulative energy meter cannot be saved."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     _set_energy_sensor(hass, "sensor.grid_import_total")
     hass.states.async_set(
         "sensor.house_power", "1.0", {"device_class": "power", "unit_of_measurement": "W"}
@@ -816,13 +762,14 @@ async def test_historical_costs_rejects_non_energy_sensor(
 )
 async def test_options_planner_timers_save_with_matching_warning(
     hass: HomeAssistant,
-    mock_setup_entry: AsyncMock,
     planning: bool,
     emission: bool,
     warning_step: str | None,
+    setup_spy: MagicMock,
 ) -> None:
     """Disabled scheduler flags route through their targeted acknowledgement."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
+    setups_before = setup_spy.call_count
 
     result = await _open_planner_timers_options(hass, entry)
     assert result["step_id"] == "planner_timers"
@@ -838,17 +785,19 @@ async def test_options_planner_timers_save_with_matching_warning(
         )
 
     assert result["type"] is FlowResultType.MENU
+    await hass.async_block_till_done()
     updated = hass.config_entries.async_get_entry(entry.entry_id)
     assert updated is not None
     assert updated.options[CONF_PLANNING_ENABLED] is planning
     assert updated.options[CONF_ACTION_EMISSION_ENABLED] is emission
+    assert setup_spy.call_count == setups_before + 1
 
 
 async def test_options_outlook_languages_are_advanced_and_optional(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Additional outlook languages should only appear in the options flow."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
@@ -883,10 +832,10 @@ async def test_options_outlook_languages_are_advanced_and_optional(
 
 
 async def test_troubleshooting_recording_defaults_and_retention_bounds(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Recording is opt-in and retention remains within one to 730 days."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert "troubleshooting" in result["menu_options"]
     result = await hass.config_entries.options.async_configure(
@@ -930,10 +879,10 @@ async def test_troubleshooting_recording_defaults_and_retention_bounds(
 
 
 async def test_options_planner_core_uses_preset_owned_tuning(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Legacy profile and lookahead values stay out of the planner form."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     stale_slots = 5
     hass.config_entries.async_update_entry(
         entry,
@@ -984,10 +933,10 @@ def _long_cycle_heat(cycle_minutes: int) -> dict[str, Any]:
 
 
 async def test_options_rejects_preset_that_shortens_existing_comfort_horizon(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Core edits should not save a resolution that breaks comfort validation."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -1026,10 +975,10 @@ async def test_options_rejects_preset_that_shortens_existing_comfort_horizon(
 
 
 async def test_comfort_flow_rejects_minimum_equal_to_effective_lookahead(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Comfort edits should fail before they can break later planning."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_PLANNER_PRESET: "highs"}
     )
@@ -1047,10 +996,10 @@ async def test_comfort_flow_rejects_minimum_equal_to_effective_lookahead(
 
 
 async def test_options_planner_timers_planning_disabled_requires_acknowledgement(
-    hass: HomeAssistant, mock_setup_entry: AsyncMock
+    hass: HomeAssistant
 ) -> None:
     """Test disabled scheduled planning routes through targeted acknowledgement."""
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
 
     result = await _open_planner_timers_options(hass, entry)
     result = await hass.config_entries.options.async_configure(

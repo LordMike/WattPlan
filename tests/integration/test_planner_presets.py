@@ -25,8 +25,8 @@ from custom_components.wattplan.optimizer.planners.presets import (
 from custom_components.wattplan.flows.source_shared import _validate_core_data
 from custom_components.wattplan.flows.main import WattPlanConfigFlow
 from custom_components.wattplan.coordinator_parts import CycleTrigger, PlanningStageError
+from .flow_helpers import create_basic_entry
 from .test_config_flow import (
-    _create_basic_entry,
     _schema_default,
     _serialized_schema_field,
 )
@@ -61,8 +61,8 @@ async def test_initial_picker_recommends_one_concrete_configuration(hass):
     assert {option["value"] for option in options} == set(NORMAL_CHOICES)
 
 
-async def test_normal_picker_has_five_neutral_choices_and_new_default(hass, mock_setup_entry):
-    entry = await _create_basic_entry(hass)
+async def test_normal_picker_has_five_neutral_choices_and_new_default(hass):
+    entry = await create_basic_entry(hass)
     assert entry.options[CONF_PLANNER_PRESET] == DEFAULT_PRESET == "local-search-3"
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -74,9 +74,9 @@ async def test_normal_picker_has_five_neutral_choices_and_new_default(hass, mock
 
 
 async def test_existing_selection_is_kept_when_setup_recommendation_changes(
-    hass, mock_setup_entry,
+    hass,
 ):
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_PLANNER_PRESET: "charge-window-96"}
     )
@@ -88,8 +88,8 @@ async def test_existing_selection_is_kept_when_setup_recommendation_changes(
     assert entry.options[CONF_PLANNER_PRESET] == "charge-window-96"
 
 
-async def test_options_save_preset_and_keep_it_selected(hass, mock_setup_entry):
-    entry = await _create_basic_entry(hass)
+async def test_options_save_preset_and_keep_it_selected(hass):
+    entry = await create_basic_entry(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "troubleshooting"}
@@ -127,9 +127,9 @@ async def test_options_save_preset_and_keep_it_selected(hass, mock_setup_entry):
 
 @pytest.mark.parametrize("preset", ["beam-2"])
 async def test_hidden_current_experimental_preset_remains_selectable(
-    hass, mock_setup_entry, preset
+    hass, preset
 ):
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -151,9 +151,9 @@ async def test_hidden_current_experimental_preset_remains_selectable(
 
 
 async def test_options_recovers_unknown_preset_without_loaded_runtime(
-    hass, mock_setup_entry
+    hass
 ):
-    entry = await _create_basic_entry(hass)
+    entry = await create_basic_entry(hass)
     hass.config_entries.async_update_entry(
         entry,
         options={**entry.options, CONF_PLANNER_PRESET: "removed-preset"},
