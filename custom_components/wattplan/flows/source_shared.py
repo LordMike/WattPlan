@@ -1530,7 +1530,7 @@ def _optional_schema() -> vol.Schema:
             vol.Required(CONF_NAME): selector.TextSelector(),
             vol.Required(CONF_DURATION_MINUTES, default=120): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=1, max=1440, step=1, mode=selector.NumberSelectorMode.BOX
+                    min=15, max=1440, step=1, mode=selector.NumberSelectorMode.BOX
                 )
             ),
             vol.Required(CONF_ENERGY_KWH, default=2): selector.NumberSelector(
