@@ -205,7 +205,9 @@ class _SubentryFlowHandler(ConfigSubentryFlow):
             subentry = self._get_reconfigure_subentry()
             pending = self._pending_input
             self._pending_input = None
-            return self.async_update_reload_and_abort(
+            # The entry's update listener reloads it; HA refuses
+            # async_update_reload_and_abort when such a listener exists.
+            return self.async_update_and_abort(
                 self._get_entry(),
                 subentry,
                 data=pending,

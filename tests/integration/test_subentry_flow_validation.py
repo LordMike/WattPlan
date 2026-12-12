@@ -212,6 +212,9 @@ async def test_reconfigure_saves_changes_and_keeps_own_name(
 ) -> None:
     """Reconfiguring a load may keep its name and updates the stored data."""
     entry = await _create_basic_entry(hass)
+    # A loaded entry has an update listener (entry_setup.py); mirror that here.
+    reload_listener = AsyncMock()
+    entry.add_update_listener(reload_listener)
     result = await submit(
         hass, entry.entry_id, SUBENTRY_TYPE_OPTIONAL, optional_input("Boiler 1")
     )
@@ -228,6 +231,8 @@ async def test_reconfigure_saves_changes_and_keeps_own_name(
     result = await finish_subentry_if_needed(hass, result)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    reload_listener.assert_called()
 
     updated = hass.config_entries.async_get_entry(entry.entry_id)
     assert updated is not None
