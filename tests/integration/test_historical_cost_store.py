@@ -20,8 +20,11 @@ from homeassistant.core import HomeAssistant
 
 async def test_historical_store_sanitizes_nonfinite_persisted_values(
     hass: HomeAssistant,
+    freezer,
 ) -> None:
     """Load must preserve records but make corrupt numerics explicitly missing."""
+    # Load prunes by wall clock; keep the fixture day inside retention.
+    freezer.move_to("2026-09-11 18:00:00+00:00")
     store = HistoricalCostStore(
         hass, entry_id="corrupt-entry", slot_minutes=60, currency="DKK"
     )
@@ -171,8 +174,11 @@ async def test_historical_store_rejects_corrupt_valid_reference_state(
 
 async def test_historical_store_invalidates_legacy_reference_after_energy_gap(
     hass: HomeAssistant,
+    freezer,
 ) -> None:
     """Upgrade must not preserve already-invented post-gap reference losses."""
+    # Load prunes by wall clock; keep the fixture day inside retention.
+    freezer.move_to("2026-09-11 18:00:00+00:00")
     store = HistoricalCostStore(
         hass, entry_id="legacy-gap", slot_minutes=60, currency="DKK"
     )
