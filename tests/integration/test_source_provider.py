@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import logging
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -387,14 +388,20 @@ async def test_entity_adapter_provider_merges_multiple_entities(
 
 
 @pytest.mark.parametrize(
-    ("tomorrow_state", "expected_log"),
+    ("tomorrow_state", "expected_log", "expected_level"),
     [
         pytest.param(
             ("off", {"available_at": "13:22:18", "forecast_data": False, "prices": [{}]}),
             "produced 0 usable points",
+            logging.DEBUG,
             id="no_points",
         ),
-        pytest.param(None, "failed during merged source resolution", id="missing_entity"),
+        pytest.param(
+            None,
+            "failed during merged source resolution",
+            logging.WARNING,
+            id="missing_entity",
+        ),
     ],
 )
 async def test_merged_provider_tolerates_one_failing_entity_provider(
@@ -402,8 +409,14 @@ async def test_merged_provider_tolerates_one_failing_entity_provider(
     caplog: pytest.LogCaptureFixture,
     tomorrow_state: tuple[str, dict[str, Any]] | None,
     expected_log: str,
+    expected_level: int,
 ) -> None:
-    """Runtime source resolution should tolerate one provider that fails or is empty."""
+    """Runtime source resolution should tolerate one provider that fails or is empty.
+
+    An empty provider is routine (tomorrow's prices before publication) and logs
+    at DEBUG; a provider that errors still warns.
+    """
+    caplog.set_level(logging.DEBUG, logger="custom_components.wattplan")
     today_points = [
         {
             "price": float(index + 1),
@@ -459,7 +472,9 @@ async def test_merged_provider_tolerates_one_failing_entity_provider(
 
     assert len(values) == 96
     assert values[:4] == [1.0, 2.0, 3.0, 4.0]
-    assert expected_log in caplog.text
+    assert [r.levelno for r in caplog.records if expected_log in r.getMessage()] == [
+        expected_level
+    ]
 
 
 async def test_merged_provider_reuses_built_in_forecaster(

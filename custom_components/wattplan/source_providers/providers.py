@@ -767,6 +767,7 @@ class MergedSourceProvider(TemplateAdapterSourceProvider):
         """Collect point payloads from all configured providers."""
         merged: list[dict[str, Any]] = []
         failures: list[SourceProviderError] = []
+        empty_providers: list[dict[str, Any]] = []
         for provider_config in self._providers:
             try:
                 points = await self._async_provider_points(
@@ -788,10 +789,16 @@ class MergedSourceProvider(TemplateAdapterSourceProvider):
                         f"{self._source_name} provider returned no usable points",
                         details={"source": self._source_name},
                     )
-                self._log_provider_empty(provider_config)
+                empty_providers.append(provider_config)
                 continue
 
             merged.extend(points)
+
+        # An empty provider is routine when others cover the window, e.g. a
+        # "tomorrow" price sensor before the day-ahead prices are published.
+        empty_level = logging.DEBUG if merged else logging.WARNING
+        for provider_config in empty_providers:
+            self._log_provider_empty(provider_config, empty_level)
 
         if merged:
             return merged
@@ -848,9 +855,10 @@ class MergedSourceProvider(TemplateAdapterSourceProvider):
         payload = await provider.async_fetch_payload()
         return provider._payload_to_points(payload, window, strict=strict)
 
-    def _log_provider_empty(self, provider_config: dict[str, Any]) -> None:
+    def _log_provider_empty(self, provider_config: dict[str, Any], level: int) -> None:
         """Log when one provider contributes no usable points."""
-        _LOGGER.warning(
+        _LOGGER.log(
+            level,
             "%s provider `%s` produced 0 usable points",
             self._source_name,
             self._provider_label(provider_config),
