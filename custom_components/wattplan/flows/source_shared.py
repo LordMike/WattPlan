@@ -1550,7 +1550,7 @@ def _optional_schema() -> vol.Schema:
             ),
             vol.Required(CONF_MIN_OPTION_GAP_MINUTES, default=60): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=0, max=10080, step=15, mode=selector.NumberSelectorMode.BOX
+                    min=0, max=10080, step=1, mode=selector.NumberSelectorMode.BOX
                 )
             ),
         }
