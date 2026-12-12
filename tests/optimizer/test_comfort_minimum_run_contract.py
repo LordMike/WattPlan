@@ -5,13 +5,14 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.wattplan.optimizer.models import OptimizationParams
-from custom_components.wattplan.optimizer.planners.presets import PRESETS, run_preset
+from custom_components.wattplan.optimizer.planners.presets import run_preset
 from custom_components.wattplan.optimizer.planners.registry import BUILTINS, create_planner
+from tests.optimizer.planner_conformance import one_preset_per_option_set
 
 
 @pytest.mark.parametrize(
     "kind,name",
-    [("preset", name) for name in sorted(PRESETS)]
+    [("preset", name) for name in one_preset_per_option_set()]
     + [("algorithm", name) for name in sorted(BUILTINS)],
 )
 def test_all_planners_preserve_observed_runtime_minimums(kind, name):

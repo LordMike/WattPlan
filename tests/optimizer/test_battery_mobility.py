@@ -108,7 +108,8 @@ def test_inactive_arrays_keep_transition_score_and_result_identical(monkeypatch)
     PlannerCapabilities().validate(inert)
 
 
-@pytest.mark.parametrize("name", [name for name in BUILTINS if not create_planner(name).capabilities.mobility])
+# The check lives in the shared capability validation; two planners are enough.
+@pytest.mark.parametrize("name", ["highs", "greedy"])
 def test_unsupported_planners_reject_active_inputs(name):
     with pytest.raises(ValueError, match="mobility"):
         create_planner(name)(mobility_request(connected_slots=[False] * 4))

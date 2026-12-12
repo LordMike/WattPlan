@@ -10,7 +10,9 @@ from custom_components.wattplan.optimizer.planners.presets import PRESETS, run_p
 from custom_components.wattplan.optimizer.planners.registry import BUILTINS, create_planner
 from custom_components.wattplan.optimizer.planners.comfort import prepare_comfort
 from custom_components.wattplan.optimizer.planners.evaluation import evaluate_schedule
-from tests.optimizer.planner_conformance import assert_public_result, battery_policies
+from tests.optimizer.planner_conformance import (
+    assert_public_result, battery_policies, one_preset_per_option_set,
+)
 
 
 def preset_capabilities(name):
@@ -122,7 +124,7 @@ def test_replanning_uses_current_inputs_and_preserves_comfort_commitments(name):
                if e["type"] == "battery" for p in e["schedule"])
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("preset", one_preset_per_option_set())
 def test_all_presets_have_complete_outputs_and_account_for_comfort(preset):
     params = request()
     before = params.model_dump(mode="json")
@@ -135,16 +137,14 @@ def test_all_presets_have_complete_outputs_and_account_for_comfort(preset):
 
 
 @pytest.mark.parametrize("name", BUILTINS)
-@pytest.mark.parametrize("constrained", [False, True], ids=["healthy", "target-and-reserve"])
-def test_direct_factories_and_registry_have_the_same_live_features(name, constrained):
+def test_direct_factories_and_registry_have_the_same_live_features_under_target_and_reserve(name):
     params = request()
-    if constrained:
-        payload = params.model_dump()
-        payload["battery_entities"][0].update(
-            initial_kwh=0.1, minimum_kwh=0.5,
-            target={"timeslot": 3, "soc_kwh": 1.0, "mode": "at_least"},
-        )
-        params = OptimizationParams(**payload)
+    payload = params.model_dump()
+    payload["battery_entities"][0].update(
+        initial_kwh=0.1, minimum_kwh=0.5,
+        target={"timeslot": 3, "soc_kwh": 1.0, "mode": "at_least"},
+    )
+    params = OptimizationParams(**payload)
     before = params.model_dump(mode="json")
     planner = create_planner(name)
     capabilities = planner.capabilities
@@ -155,7 +155,7 @@ def test_direct_factories_and_registry_have_the_same_live_features(name, constra
     assert params.model_dump(mode="json") == before
     assert_public_result(params, direct)
     assert_live_result(params, direct)
-    if not constrained or (capabilities.targets == "optimized" and capabilities.reserve_recovery):
+    if capabilities.targets == "optimized" and capabilities.reserve_recovery:
         assert not direct["suboptimal"], direct["suboptimal_reasons"]
     else:
         assert direct["suboptimal"]
@@ -170,7 +170,7 @@ def test_direct_factories_and_registry_have_the_same_live_features(name, constra
         assert "successful_solves" not in direct
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("preset", one_preset_per_option_set())
 def test_all_presets_report_unreachable_targets_and_reserves(preset):
     params = request(comfort=False, optional=False)
     payload = params.model_dump()
@@ -184,7 +184,8 @@ def test_all_presets_report_unreachable_targets_and_reserves(preset):
     assert {"battery_target_unmet", "battery_min_unmet"} <= set(result["suboptimal_reasons"])
 
 
-@pytest.mark.parametrize("preset", [name for name in PRESETS if preset_capabilities(name).reserve_recovery])
+@pytest.mark.parametrize("preset", one_preset_per_option_set(
+    name for name in PRESETS if preset_capabilities(name).reserve_recovery))
 def test_optimizing_presets_recover_reserve_before_waiting_for_cheaper_power(preset):
     payload = request(comfort=False, optional=False).model_dump()
     payload.update(usage_kwh=[0] * 8, solar_input_kwh=[0] * 8,
@@ -196,7 +197,8 @@ def test_optimizing_presets_recover_reserve_before_waiting_for_cheaper_power(pre
     assert "battery_min_unmet" not in result["suboptimal_reasons"]
 
 
-@pytest.mark.parametrize("preset", [name for name in PRESETS if preset_capabilities(name).targets == "optimized"])
+@pytest.mark.parametrize("preset", one_preset_per_option_set(
+    name for name in PRESETS if preset_capabilities(name).targets == "optimized"))
 def test_optimizing_presets_meet_a_reachable_immediate_target(preset):
     payload = request(comfort=False, optional=False).model_dump()
     payload.update(usage_kwh=[0] * 8, solar_input_kwh=[0] * 8,

@@ -45,10 +45,11 @@ def test_builtins_conform(factory, params):
     assert_conforms(factory, params)
 
 
-@pytest.mark.parametrize("name", ["self-consumption", "highs"])
-def test_all_factories_reject_unknown_options(name):
+def test_factories_reject_unknown_and_non_object_options():
     with pytest.raises(TypeError, match="unknown"):
-        create_planner(name, {"unknown": 1})
+        create_planner("self-consumption", {"unknown": 1})
+    with pytest.raises(ValueError, match="object"):
+        create_planner("self-consumption", [])
 
 
 def test_state_is_namespaced_and_reset_on_options_or_implementation_change():
@@ -90,11 +91,6 @@ def test_highs_accepts_legacy_state_and_aliases_share_identity(monkeypatch):
     assert captured == [legacy, legacy]
     envelope = json.loads(base64.urlsafe_b64decode(first["state"]))
     assert envelope["planner_state"]["factory"] == resolve_factory("highs")
-
-
-def test_non_object_options_rejected():
-    with pytest.raises(ValueError, match="object"):
-        create_planner("self-consumption", [])
 
 
 def test_factory_options_and_capabilities_fail_explicitly():

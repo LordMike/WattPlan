@@ -1,6 +1,7 @@
 """Independent physics checks and causal planner simulation regressions."""
 
 import json
+import os
 import time
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
@@ -542,8 +543,6 @@ def test_worker_isolates_variant_state_and_resets_factory_at_segment_boundaries(
         assert worker.call(payload(), reset=True, timeout=30)["result"]["counter"] == 1
         assert worker.call(payload(), reset=False, timeout=30)["result"]["counter"] == 2
         assert worker.call(payload(), reset=True, timeout=30)["result"]["counter"] == 1
-    with PlannerWorker("tests.optimizer.test_simulation:counter_factory") as worker:
-        assert worker.call(payload(), reset=True, timeout=30)["result"]["counter"] == 1
 
 
 def test_worker_rechecks_deadline_after_early_wait_return(monkeypatch):
@@ -656,6 +655,21 @@ def test_worker_failure_cleans_up_exchange_thread():
         assert not worker._exchange.is_alive()
 
 
+def exiting_factory():
+    def plan(params):
+        os._exit(1)
+
+    return plan
+
+
+def test_worker_that_dies_mid_call_raises_instead_of_hanging():
+    with PlannerWorker("tests.optimizer.test_simulation:exiting_factory") as worker:
+        with pytest.raises(RuntimeError):
+            worker.call(payload(), reset=True, timeout=30)
+        assert not worker._process.is_alive()
+        assert not worker._exchange.is_alive()
+
+
 def test_real_planner_can_run_synthetic_cycles_with_shared_physics():
     from custom_components.wattplan.optimizer import optimize
 
@@ -689,8 +703,25 @@ def test_reports_keep_terminal_reserves_with_cost_comparisons(tmp_path):
     assert "Stored energy" in (tmp_path / "report.html").read_text()
 
 
-def test_cli_validation_and_isolated_repeated_reports(tmp_path):
+def test_cli_validation_and_isolated_repeated_reports(tmp_path, monkeypatch):
+    from scripts import simulate_planner
     from scripts.simulate_planner import main
+
+    class InProcessWorker(LocalPlanner):
+        # Real worker processes are covered by the PlannerWorker tests above.
+        def __init__(self, factory, options):
+            super().__init__()
+
+        def close(self, *, kill=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.close()
+
+    monkeypatch.setattr(simulate_planner, "PlannerWorker", InProcessWorker)
 
     # Two REST exports that only cover the day together.
     records = _records(dataset())

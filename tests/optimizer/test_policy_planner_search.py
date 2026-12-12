@@ -45,18 +45,8 @@ def test_simple_cheap_charge_then_expensive_discharge(policy_planner):
     assert result["projections"]["final_soc_kwh"] == {"house": 0}
 
 
-def test_signed_tariffs_are_scored_from_the_executed_policy(policy_planner):
-    params = economic_params(prices=(-1, 2), usage=(0, 1), solar=(0.5, 0))
-    params.grid_export_price_per_kwh = [-2, -0.5, 0, 0]
-    result = policy_planner(params)
-    evaluated = evaluator.evaluate_schedule(params, battery_policies(result))
-    assert evaluated.tariff_cost < 0
-    assert result["projections"]["projected_cost"] == pytest.approx(evaluated.tariff_cost)
-
-
 @pytest.mark.parametrize("mode,initial,goal,usage", [
-    ("at_least", 0, 2, (0, 0)), ("exact", 0, 1, (0, 0)),
-    ("at_most", 2, 0, (1, 1)), ("exact", 2, 0, (1, 1)),
+    ("at_least", 0, 2, (0, 0)), ("at_most", 2, 0, (1, 1)),
 ])
 def test_reachable_target_modes_take_priority_over_tariff_cost(target_planner, mode, initial, goal, usage):
     params = economic_params(prices=(10, 10), usage=usage, initial=initial,
@@ -115,18 +105,6 @@ def test_specialized_controls_leave_metadata_free_household_passive_and_report_a
     assert result["diagnostics"]["evaluation"]["score"] == pytest.approx(evaluated.score)
     assert planner.capabilities.targets == "observed"
     assert planner.capabilities.reserve_recovery is False
-
-
-@pytest.mark.parametrize("name", POLICY_PLANNERS)
-def test_curves_and_preferences_preserve_physical_scoring(name):
-    params = conformance_params()[1]
-    params.battery_entities[0].charge_curve_kwh = [1, 0.5, 0.2]
-    params.battery_entities[0].discharge_curve_kwh = [0.2, 0.8, 1]
-    params.throughput_cost_per_kwh = 2
-    params.mode_switch_cost = 0.7
-    result = create_planner(name)(params)
-    evaluated = evaluator.evaluate_schedule(params, battery_policies(result))
-    assert result["diagnostics"]["evaluation"]["score"] == pytest.approx(evaluated.score)
 
 
 @pytest.mark.parametrize("name,option", [

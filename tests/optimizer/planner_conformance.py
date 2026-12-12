@@ -11,7 +11,20 @@ from custom_components.wattplan.optimizer.planners import (
     validate_battery_result,
 )
 from custom_components.wattplan.optimizer.planners.evaluation import evaluate_schedule
+from custom_components.wattplan.optimizer.planners.presets import PRESETS
 from custom_components.wattplan.optimizer.planners.registry import BUILTINS, resolve_factory
+
+
+def one_preset_per_option_set(names=PRESETS):
+    """Presets that set the same options on and off share a code path; keep one."""
+    chosen = {}
+    for name in sorted(names):
+        preset = PRESETS[name]
+        enabled = frozenset(key for key, value in preset.options.items() if value)
+        # These planners have many option-specific branches; keep every preset.
+        distinct = name if preset.planner in {"value-policy", "hybrid-policy"} else None
+        chosen.setdefault((preset.planner, frozenset(preset.options), enabled, distinct), name)
+    return list(chosen.values())
 
 
 def economic_params(*, prices=(0.1, 1.0), usage=(0, 1), solar=None, initial=0, target=None):
