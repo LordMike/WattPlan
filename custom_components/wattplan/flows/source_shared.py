@@ -1572,15 +1572,6 @@ def _validate_text_field(
         errors[field] = "text_too_long"
 
 
-def _optional_max_distinct_options(
-    run_within_minutes: int, duration_minutes: int, min_gap_minutes: int
-) -> int:
-    """Return the maximum non-overlapping options possible in the time window."""
-    if run_within_minutes < duration_minutes:
-        return 0
-    separation_minutes = duration_minutes + min_gap_minutes
-    return ((run_within_minutes - duration_minutes) // separation_minutes) + 1
-
 
 def _validate_core_data(
     data: dict[str, Any], *, include_name: bool = False

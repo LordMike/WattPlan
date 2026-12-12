@@ -103,7 +103,9 @@ _OPTIONAL_SPEC = _SubentrySpec(
     _optional_schema,
     _normalize_optional_input,
     _identity,
-    lambda data, entry, exclude_id: _validate_optional_data(data),
+    lambda data, entry, exclude_id: _validate_optional_data(
+        data, int(entry.data[CONF_SLOT_MINUTES])
+    ),
     _no_placeholders,
 )
 

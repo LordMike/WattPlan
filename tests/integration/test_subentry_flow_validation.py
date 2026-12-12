@@ -210,24 +210,15 @@ async def test_optional_load_form_errors(
 async def test_optional_duration_rounds_up_to_15_minutes(
     hass: HomeAssistant, mock_setup_entry: AsyncMock
 ) -> None:
-    """Duration rounds up before validation, and an error form shows the rounded value."""
+    """Duration is saved rounded up, and an error form shows the rounded value."""
     entry = await _create_basic_entry(hass)
-    # 50 min fits two options in 2h with a 10 min gap; the rounded 60 min does not.
     result = await submit(
         hass,
         entry.entry_id,
         SUBENTRY_TYPE_OPTIONAL,
-        optional_input(
-            "Dishwasher",
-            **{
-                CONF_DURATION_MINUTES: 50,
-                CONF_RUN_WITHIN_HOURS: 2,
-                CONF_OPTIONS_COUNT: 2,
-                CONF_MIN_OPTION_GAP_MINUTES: 10,
-            },
-        ),
+        optional_input("Dishwasher", **{CONF_DURATION_MINUTES: 50, CONF_ENERGY_KWH: 0}),
     )
-    assert result["errors"] == {CONF_OPTIONS_COUNT: "optional_options_exceed_window"}
+    assert result["errors"] == {CONF_ENERGY_KWH: "optional_energy_must_be_positive"}
     assert _suggested(result["data_schema"], CONF_DURATION_MINUTES) == 60
 
     result = await submit(
@@ -238,6 +229,33 @@ async def test_optional_duration_rounds_up_to_15_minutes(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_DURATION_MINUTES] == 60
+
+
+async def test_option_gap_is_measured_start_to_start(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock
+) -> None:
+    """Options need max(gap, duration) between starts, as the planner places them."""
+    entry = await _create_basic_entry(hass)
+    two_hour_window = {
+        CONF_DURATION_MINUTES: 60,
+        CONF_RUN_WITHIN_HOURS: 2,
+        CONF_MIN_OPTION_GAP_MINUTES: 60,
+    }
+    result = await submit(
+        hass,
+        entry.entry_id,
+        SUBENTRY_TYPE_OPTIONAL,
+        optional_input("Dryer", **two_hour_window, **{CONF_OPTIONS_COUNT: 3}),
+    )
+    assert result["errors"] == {CONF_OPTIONS_COUNT: "optional_options_exceed_window"}
+
+    result = await submit(
+        hass,
+        entry.entry_id,
+        SUBENTRY_TYPE_OPTIONAL,
+        optional_input("Dryer", **two_hour_window, **{CONF_OPTIONS_COUNT: 2}),
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_reconfigure_saves_changes_and_keeps_own_name(

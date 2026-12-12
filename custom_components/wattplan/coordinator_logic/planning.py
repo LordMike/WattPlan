@@ -17,6 +17,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 
+from ..optional_slots import optional_load_slots
 from ..const import (
     CONF_AVAILABILITY_SOURCE,
     CONF_CAN_CHARGE_FROM_GRID,
@@ -335,28 +336,21 @@ class PlanningRequestBuilder:
             if subentry.subentry_type == SUBENTRY_TYPE_OPTIONAL:
                 name = str(subentry.data.get(CONF_NAME, subentry.title))
                 subentry_id = subentry.subentry_id
-                duration_slots = max(
-                    1, int(round(int(subentry.data[CONF_DURATION_MINUTES]) / slot_minutes))
-                )
-                start_before_slots = min(
-                    expected_slots,
-                    max(
-                        1,
-                        int(round((float(subentry.data[CONF_RUN_WITHIN_HOURS]) * 60) / slot_minutes)),
-                    ),
+                slots = optional_load_slots(
+                    duration_minutes=subentry.data[CONF_DURATION_MINUTES],
+                    run_within_hours=subentry.data[CONF_RUN_WITHIN_HOURS],
+                    min_gap_minutes=subentry.data[CONF_MIN_OPTION_GAP_MINUTES],
+                    slot_minutes=slot_minutes,
                 )
                 optional_entities.append(
                     {
                         "name": name,
-                        "duration_timeslots": duration_slots,
+                        "duration_timeslots": slots.duration,
                         "start_after_timeslot": 0,
-                        "start_before_timeslot": start_before_slots,
+                        "start_before_timeslot": min(expected_slots, slots.start_before),
                         "energy_kwh": float(subentry.data[CONF_ENERGY_KWH]),
                         "options": int(subentry.data[CONF_OPTIONS_COUNT]),
-                        "min_option_gap_timeslots": max(
-                            0,
-                            int(round(int(subentry.data[CONF_MIN_OPTION_GAP_MINUTES]) / slot_minutes)),
-                        ),
+                        "min_option_gap_timeslots": slots.min_gap,
                     }
                 )
                 optional_name_to_subentry[name] = subentry_id

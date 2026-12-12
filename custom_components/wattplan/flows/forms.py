@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
 
 from .common import _normalize_name, _subentry_name
+from ..optional_slots import optional_load_slots
 from ..const import (
     CONF_AVAILABILITY_SOURCE,
     CONF_CAPACITY_KWH,
@@ -36,7 +37,6 @@ from ..const import (
 from .source_shared import (
     MAX_NAME_LENGTH,
     SECTION_BATTERY_ADVANCED,
-    _optional_max_distinct_options,
     _validate_text_field,
 )
 from ..optimizer.planners.presets import (
@@ -198,8 +198,8 @@ def _normalize_optional_input(user_input: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _validate_optional_data(data: dict[str, Any]) -> dict[str, str]:
-    """Validate optional load values for better UX."""
+def _validate_optional_data(data: dict[str, Any], slot_minutes: int) -> dict[str, str]:
+    """Validate optional load values against what the planner can place."""
     errors: dict[str, str] = {}
     _validate_text_field(
         str(data.get(CONF_NAME, "")), CONF_NAME, errors, max_length=MAX_NAME_LENGTH
@@ -210,19 +210,15 @@ def _validate_optional_data(data: dict[str, Any]) -> dict[str, str]:
     elif float(energy_kwh) <= 0:
         errors[CONF_ENERGY_KWH] = "optional_energy_must_be_positive"
 
-    duration_minutes = int(data[CONF_DURATION_MINUTES])
-    run_within_minutes = int(data[CONF_RUN_WITHIN_HOURS] * 60)
-    min_gap_minutes = int(data[CONF_MIN_OPTION_GAP_MINUTES])
-    options_count = int(data[CONF_OPTIONS_COUNT])
-
-    if duration_minutes > run_within_minutes:
-        errors[CONF_DURATION_MINUTES] = "optional_duration_exceeds_window"
-        return errors
-
-    max_options = _optional_max_distinct_options(
-        run_within_minutes, duration_minutes, min_gap_minutes
+    slots = optional_load_slots(
+        duration_minutes=data[CONF_DURATION_MINUTES],
+        run_within_hours=data[CONF_RUN_WITHIN_HOURS],
+        min_gap_minutes=data[CONF_MIN_OPTION_GAP_MINUTES],
+        slot_minutes=slot_minutes,
     )
-    if options_count > max_options:
+    if slots.duration > slots.start_before:
+        errors[CONF_DURATION_MINUTES] = "optional_duration_exceeds_window"
+    elif int(data[CONF_OPTIONS_COUNT]) > slots.max_options():
         errors[CONF_OPTIONS_COUNT] = "optional_options_exceed_window"
 
     return errors
